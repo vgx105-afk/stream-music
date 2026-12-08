@@ -30,7 +30,7 @@
     .widget-mode .top, .widget-mode .card:not(.widget-only) { display: none; }
     .widget-only { display: none; }
     .widget-mode .widget-only { display: block; background: rgba(15, 17, 23, 0.88); border-color: rgba(255,255,255,0.12); }
-    .viewer-locked .top { display: none; }
+    .client-only-mode .top { display: none; }
     .empty { color: #9ca3af; font-size: 14px; padding: 8px 0; }
     .hint { font-size: 12px; color: #9ca3af; margin-bottom: 10px; }
   </style>
@@ -40,9 +40,9 @@
     <div class="top" id="top-bar">
       <div class="brand">STREAM MUSIC</div>
       <div class="tabs">
-        <button id="tab-viewer" onclick="setView('viewer')">Зритель</button>
-        <button id="tab-admin" onclick="setView('admin')">Стример</button>
-        <button id="tab-widget" onclick="setView('widget')">Виджет OBS</button>
+        <button id="tab-viewer" onclick="setView('viewer', true)">Зритель</button>
+        <button id="tab-admin" onclick="setView('admin', true)">Стример</button>
+        <button id="tab-widget" onclick="setView('widget', true)">Виджет OBS</button>
       </div>
     </div>
 
@@ -76,6 +76,8 @@
 
   <script>
     const STORAGE_KEY = 'stream_music_queue_v1';
+    const initialParams = new URLSearchParams(window.location.search);
+    const hasAdminAccess = initialParams.get('view') === 'admin';
 
     function loadQueue() {
       try {
@@ -134,13 +136,17 @@
       return null;
     }
 
-    function setView(viewName) {
+    function setView(viewName, keepAdminBar = false) {
       const valid = ['viewer', 'admin', 'widget'];
-      const active = valid.includes(viewName) ? viewName : 'viewer';
-      const isViewerOnly = active === 'viewer';
+      let active = valid.includes(viewName) ? viewName : 'viewer';
 
+      if (!hasAdminAccess && !keepAdminBar && active === 'admin') {
+        active = 'viewer';
+      }
+
+      const showTopBar = hasAdminAccess || keepAdminBar;
       document.body.classList.toggle('widget-mode', active === 'widget');
-      document.body.classList.toggle('viewer-locked', isViewerOnly);
+      document.body.classList.toggle('client-only-mode', !showTopBar);
 
       ['viewer', 'admin', 'widget'].forEach((v) => {
         const el = document.getElementById('view-' + v);
@@ -200,7 +206,8 @@
       if (!box) return;
       box.innerHTML =
         `<div><b>Зрителям:</b> ${buildViewUrl('viewer')}</div>` +
-        `<div style="margin-top:4px;"><b>В OBS:</b> ${buildViewUrl('widget')}</div>`;
+        `<div style="margin-top:4px;"><b>В OBS:</b> ${buildViewUrl('widget')}</div>` +
+        `<div style="margin-top:4px;"><b>Тебе (все настройки):</b> ${buildViewUrl('admin')}</div>`;
     }
 
     function escapeHtml(str) {
@@ -245,8 +252,8 @@
     }
 
     window.addEventListener('storage', render);
-    const params = new URLSearchParams(window.location.search);
-    setView(params.get('view') || 'viewer');
+    const requestedView = initialParams.get('view');
+    setView(requestedView === 'admin' ? 'admin' : (requestedView === 'widget' ? 'widget' : 'viewer'), false);
     render();
   </script>
 </body>
