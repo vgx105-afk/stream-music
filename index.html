@@ -21,19 +21,23 @@
     .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
     input { flex: 1; min-width: 180px; background: #0f1117; border: 1px solid #333a4d; color: #fff; padding: 10px 12px; border-radius: 8px; font-size: 14px; }
     .track { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; background: #12151c; border: 1px solid #222734; border-radius: 8px; margin-bottom: 8px; }
-    .track-title { font-weight: 600; }
-    .track-meta { font-size: 12px; color: #9ca3af; }
+    .track-title { font-weight: 600; word-break: break-word; }
+    .track-meta { font-size: 12px; color: #9ca3af; margin-top: 2px; }
+    .track-link { display: inline-block; margin-top: 4px; font-size: 12px; color: #60a5fa; text-decoration: none; word-break: break-all; }
+    .track-link:hover { text-decoration: underline; }
     .link-box { background: #0f1117; border: 1px dashed #3b82f6; padding: 10px 12px; border-radius: 8px; font-size: 13px; word-break: break-all; margin-top: 8px; color: #93c5fd; }
     .widget-mode { background: transparent !important; }
     .widget-mode .top, .widget-mode .card:not(.widget-only) { display: none; }
     .widget-only { display: none; }
     .widget-mode .widget-only { display: block; background: rgba(15, 17, 23, 0.88); border-color: rgba(255,255,255,0.12); }
+    .viewer-locked .top { display: none; }
     .empty { color: #9ca3af; font-size: 14px; padding: 8px 0; }
+    .hint { font-size: 12px; color: #9ca3af; margin-bottom: 10px; }
   </style>
 </head>
 <body>
   <div class="app" id="app">
-    <div class="top">
+    <div class="top" id="top-bar">
       <div class="brand">STREAM MUSIC</div>
       <div class="tabs">
         <button id="tab-viewer" onclick="setView('viewer')">Зритель</button>
@@ -43,12 +47,12 @@
     </div>
 
     <div id="view-viewer" class="card">
-      <h2>Заказать трек в эфир</h2>
+      <h2>Заказать трек по ссылке YouTube</h2>
+      <p class="hint">Вставьте ссылку на видео с YouTube и укажите ваш ник — трек появится в очереди ниже.</p>
       <div class="row">
-        <input id="inp-artist" type="text" placeholder="Исполнитель (например, Miyagi)" />
-        <input id="inp-song" type="text" placeholder="Название трека" />
+        <input id="inp-yt" type="url" placeholder="Ссылка на YouTube (например, https://youtu.be/...)" />
         <input id="inp-nick" type="text" placeholder="Ваш ник" />
-        <button class="ok" onclick="addTrack()">Отправить</button>
+        <button class="ok" onclick="addTrack()">Добавить в очередь</button>
       </div>
       <div id="viewer-list"></div>
     </div>
@@ -100,10 +104,43 @@
       return `${base}${sep}view=${encodeURIComponent(viewName)}`;
     }
 
+    function extractYouTubeId(rawUrl) {
+      try {
+        const parsed = new URL(rawUrl.trim());
+        if (parsed.hostname.includes('youtu.be')) {
+          return parsed.pathname.replace('/', '').split('/')[0] || null;
+        }
+        if (parsed.hostname.includes('youtube.com')) {
+          if (parsed.searchParams.get('v')) return parsed.searchParams.get('v');
+          const parts = parsed.pathname.split('/').filter(Boolean);
+          const idx = parts.findIndex((p) => p === 'shorts' || p === 'live' || p === 'embed');
+          if (idx !== -1 && parts[idx + 1]) return parts[idx + 1];
+        }
+      } catch (e) {
+        return null;
+      }
+      return null;
+    }
+
+    function normalizeYouTubeUrl(rawUrl) {
+      const trimmed = rawUrl.trim();
+      const ytId = extractYouTubeId(trimmed);
+      if (ytId) {
+        return `https://www.youtube.com/watch?v=${encodeURIComponent(ytId)}`;
+      }
+      if (/^https?:\/\//i.test(trimmed)) {
+        return trimmed;
+      }
+      return null;
+    }
+
     function setView(viewName) {
       const valid = ['viewer', 'admin', 'widget'];
       const active = valid.includes(viewName) ? viewName : 'viewer';
+      const isViewerOnly = active === 'viewer';
+
       document.body.classList.toggle('widget-mode', active === 'widget');
+      document.body.classList.toggle('viewer-locked', isViewerOnly);
 
       ['viewer', 'admin', 'widget'].forEach((v) => {
         const el = document.getElementById('view-' + v);
@@ -121,18 +158,23 @@
     }
 
     function addTrack() {
-      const artist = document.getElementById('inp-artist').value.trim();
-      const song = document.getElementById('inp-song').value.trim();
-      const nick = (document.getElementById('inp-nick').value.trim() || 'Зритель');
-      if (!artist && !song) return;
+      const ytInput = document.getElementById('inp-yt');
+      const nickInput = document.getElementById('inp-nick');
+      const cleanUrl = normalizeYouTubeUrl(ytInput.value);
+      const nick = (nickInput.value.trim() || 'Зритель');
 
-      const title = artist && song ? `${artist} — ${song}` : (song || artist);
+      if (!cleanUrl) {
+        alert('Вставьте корректную ссылку на YouTube');
+        return;
+      }
+
+      const ytId = extractYouTubeId(cleanUrl);
+      const title = ytId ? `YouTube (${ytId})` : 'Трек по ссылке';
       const list = loadQueue();
-      list.push({ id: Date.now(), title, nick });
+      list.push({ id: Date.now(), title, url: cleanUrl, nick });
       saveQueue(list);
 
-      document.getElementById('inp-artist').value = '';
-      document.getElementById('inp-song').value = '';
+      ytInput.value = '';
     }
 
     function removeTrack(id) {
@@ -181,13 +223,21 @@
         return;
       }
 
-      viewerEl.innerHTML = list.map((item, idx) =>
-        `<div class="track"><div><div class="track-title">${idx + 1}. ${escapeHtml(item.title)}</div><div class="track-meta">Заказал: ${escapeHtml(item.nick)}</div></div></div>`
-      ).join('');
+      viewerEl.innerHTML = list.map((item, idx) => {
+        const safeUrl = escapeHtml(item.url || '');
+        const linkHtml = safeUrl
+          ? `<a class="track-link" href="${safeUrl}" target="_blank" rel="noopener noreferrer">${safeUrl}</a>`
+          : '';
+        return `<div class="track"><div><div class="track-title">${idx + 1}. ${escapeHtml(item.title)}</div><div class="track-meta">Заказал: ${escapeHtml(item.nick)}</div>${linkHtml}</div></div>`;
+      }).join('');
 
-      adminEl.innerHTML = list.map((item, idx) =>
-        `<div class="track"><div><div class="track-title">${idx + 1}. ${escapeHtml(item.title)}</div><div class="track-meta">Заказал: ${escapeHtml(item.nick)}</div></div><button class="danger" onclick="removeTrack(${item.id})">Удалить</button></div>`
-      ).join('');
+      adminEl.innerHTML = list.map((item, idx) => {
+        const safeUrl = escapeHtml(item.url || '');
+        const linkHtml = safeUrl
+          ? `<a class="track-link" href="${safeUrl}" target="_blank" rel="noopener noreferrer">${safeUrl}</a>`
+          : '';
+        return `<div class="track"><div><div class="track-title">${idx + 1}. ${escapeHtml(item.title)}</div><div class="track-meta">Заказал: ${escapeHtml(item.nick)}</div>${linkHtml}</div><button class="danger" onclick="removeTrack(${item.id})">Удалить</button></div>`;
+      }).join('');
 
       widgetEl.innerHTML = list.slice(0, 5).map((item, idx) =>
         `<div class="track"><div><div class="track-title">${idx + 1}. ${escapeHtml(item.title)}</div><div class="track-meta">${escapeHtml(item.nick)}</div></div></div>`
