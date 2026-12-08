@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STREAM MUSIC — OBS</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: transparent; color: #f3f4f6; padding: 12px; }
+    .box { max-width: 520px; background: rgba(15, 17, 23, 0.88); border: 1px solid rgba(255,255,255,0.14); border-radius: 12px; padding: 14px; }
+    h2 { font-size: 16px; margin-bottom: 10px; color: #60a5fa; }
+    .track { padding: 8px 10px; background: rgba(24, 27, 36, 0.9); border-radius: 8px; margin-bottom: 6px; }
+    .track-title { font-weight: 600; font-size: 14px; }
+    .track-meta { font-size: 12px; color: #9ca3af; }
+    .empty { color: #9ca3af; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h2>Сейчас в очереди</h2>
+    <div id="widget-list"></div>
+  </div>
+  <script>
+    const STORAGE_KEY = 'stream_music_queue_v1';
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+    function render() {
+      let list = [];
+      try { list = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]'); } catch (e) {}
+      const el = document.getElementById('widget-list');
+      if (!list.length) {
+        el.innerHTML = '<div class="empty">Очередь пока пуста</div>';
+        return;
+      }
+      el.innerHTML = list.slice(0, 5).map((item, idx) =>
+        `<div class="track"><div class="track-title">${idx + 1}. ${escapeHtml(item.title)}</div><div class="track-meta">${escapeHtml(item.nick)}</div></div>`
+      ).join('');
+    }
+    window.addEventListener('storage', render);
+    render();
+    setInterval(render, 1500);
+  </script>
+</body>
+</html>
