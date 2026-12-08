@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>STREAM MUSIC</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: #0f1117; color: #f3f4f6; min-height: 100vh; padding: 16px; }
+    .app { max-width: 820px; margin: 0 auto; }
+    .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 18px; background: #181b24; padding: 12px 16px; border-radius: 12px; border: 1px solid #262b38; }
+    .brand { font-weight: 800; font-size: 18px; letter-spacing: 0.5px; color: #60a5fa; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    button { cursor: pointer; border: none; border-radius: 8px; padding: 9px 14px; font-weight: 600; font-size: 14px; background: #262b38; color: #e5e7eb; transition: 0.15s; }
+    button:hover { background: #333a4d; }
+    button.active { background: #2563eb; color: #fff; }
+    button.danger { background: #dc2626; color: #fff; }
+    button.ok { background: #16a34a; color: #fff; }
+    .card { background: #181b24; border: 1px solid #262b38; border-radius: 12px; padding: 16px; margin-bottom: 14px; }
+    h2 { font-size: 18px; margin-bottom: 12px; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+    input { flex: 1; min-width: 180px; background: #0f1117; border: 1px solid #333a4d; color: #fff; padding: 10px 12px; border-radius: 8px; font-size: 14px; }
+    .track { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; background: #12151c; border: 1px solid #222734; border-radius: 8px; margin-bottom: 8px; }
+    .track-title { font-weight: 600; }
+    .track-meta { font-size: 12px; color: #9ca3af; }
+    .link-box { background: #0f1117; border: 1px dashed #3b82f6; padding: 10px 12px; border-radius: 8px; font-size: 13px; word-break: break-all; margin-top: 8px; color: #93c5fd; }
+    .widget-mode { background: transparent !important; }
+    .widget-mode .top, .widget-mode .card:not(.widget-only) { display: none; }
+    .widget-only { display: none; }
+    .widget-mode .widget-only { display: block; background: rgba(15, 17, 23, 0.88); border-color: rgba(255,255,255,0.12); }
+    .empty { color: #9ca3af; font-size: 14px; padding: 8px 0; }
+  </style>
+</head>
+<body>
+  <div class="app" id="app">
+    <div class="top">
+      <div class="brand">STREAM MUSIC</div>
+      <div class="tabs">
+        <button id="tab-viewer" onclick="setView('viewer')">Зритель</button>
+        <button id="tab-admin" onclick="setView('admin')">Стример</button>
+        <button id="tab-widget" onclick="setView('widget')">Виджет OBS</button>
+      </div>
+    </div>
+
+    <div id="view-viewer" class="card">
+      <h2>Заказать трек в эфир</h2>
+      <div class="row">
+        <input id="inp-artist" type="text" placeholder="Исполнитель (например, Miyagi)" />
+        <input id="inp-song" type="text" placeholder="Название трека" />
+        <input id="inp-nick" type="text" placeholder="Ваш ник" />
+        <button class="ok" onclick="addTrack()">Отправить</button>
+      </div>
+      <div id="viewer-list"></div>
+    </div>
+
+    <div id="view-admin" class="card">
+      <h2>Панель стримера</h2>
+      <div class="row">
+        <button class="danger" onclick="clearQueue()">Очистить очередь</button>
+        <button onclick="copyCleanLink('viewer')">Копировать ссылку для зрителей</button>
+        <button onclick="copyCleanLink('widget')">Копировать ссылку для OBS</button>
+      </div>
+      <div class="link-box" id="clean-links-info"></div>
+      <div style="margin-top:14px;" id="admin-list"></div>
+    </div>
+
+    <div id="view-widget" class="card widget-only">
+      <h2>Сейчас в очереди</h2>
+      <div id="widget-list"></div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'stream_music_queue_v1';
+
+    function loadQueue() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        return raw ? JSON.parse(raw) : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function saveQueue(list) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+      render();
+    }
+
+    function getBaseCleanUrl() {
+      const url = new URL(window.location.href);
+      url.search = '';
+      url.hash = '';
+      return url.toString();
+    }
+
+    function buildViewUrl(viewName) {
+      const base = getBaseCleanUrl();
+      const sep = base.includes('?') ? '&' : '?';
+      return `${base}${sep}view=${encodeURIComponent(viewName)}`;
+    }
+
+    function setView(viewName) {
+      const valid = ['viewer', 'admin', 'widget'];
+      const active = valid.includes(viewName) ? viewName : 'viewer';
+      document.body.classList.toggle('widget-mode', active === 'widget');
+
+      ['viewer', 'admin', 'widget'].forEach((v) => {
+        const el = document.getElementById('view-' + v);
+        const btn = document.getElementById('tab-' + v);
+        if (el) el.style.display = (v === active || (active === 'widget' && v === 'widget')) ? 'block' : 'none';
+        if (btn) btn.classList.toggle('active', v === active);
+      });
+
+      const currentUrl = new URL(window.location.href);
+      if (currentUrl.searchParams.get('view') !== active) {
+        currentUrl.searchParams.set('view', active);
+        window.history.replaceState({}, '', currentUrl.toString());
+      }
+      renderLinksInfo();
+    }
+
+    function addTrack() {
+      const artist = document.getElementById('inp-artist').value.trim();
+      const song = document.getElementById('inp-song').value.trim();
+      const nick = (document.getElementById('inp-nick').value.trim() || 'Зритель');
+      if (!artist && !song) return;
+
+      const title = artist && song ? `${artist} — ${song}` : (song || artist);
+      const list = loadQueue();
+      list.push({ id: Date.now(), title, nick });
+      saveQueue(list);
+
+      document.getElementById('inp-artist').value = '';
+      document.getElementById('inp-song').value = '';
+    }
+
+    function removeTrack(id) {
+      const list = loadQueue().filter((item) => item.id !== id);
+      saveQueue(list);
+    }
+
+    function clearQueue() {
+      saveQueue([]);
+    }
+
+    function copyCleanLink(viewName) {
+      const link = buildViewUrl(viewName);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(link).then(() => alert('Ссылка скопирована:\n' + link)).catch(() => prompt('Скопируйте ссылку:', link));
+      } else {
+        prompt('Скопируйте ссылку:', link);
+      }
+    }
+
+    function renderLinksInfo() {
+      const box = document.getElementById('clean-links-info');
+      if (!box) return;
+      box.innerHTML =
+        `<div><b>Зрителям:</b> ${buildViewUrl('viewer')}</div>` +
+        `<div style="margin-top:4px;"><b>В OBS:</b> ${buildViewUrl('widget')}</div>`;
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, (m) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+
+    function render() {
+      const list = loadQueue();
+      const viewerEl = document.getElementById('viewer-list');
+      const adminEl = document.getElementById('admin-list');
+      const widgetEl = document.getElementById('widget-list');
+
+      if (!list.length) {
+        const emptyHtml = '<div class="empty">Очередь пока пуста</div>';
+        viewerEl.innerHTML = emptyHtml;
+        adminEl.innerHTML = emptyHtml;
+        widgetEl.innerHTML = emptyHtml;
+        return;
+      }
+
+      viewerEl.innerHTML = list.map((item, idx) =>
+        `<div class="track"><div><div class="track-title">${idx + 1}. ${escapeHtml(item.title)}</div><div class="track-meta">Заказал: ${escapeHtml(item.nick)}</div></div></div>`
+      ).join('');
+
+      adminEl.innerHTML = list.map((item, idx) =>
+        `<div class="track"><div><div class="track-title">${idx + 1}. ${escapeHtml(item.title)}</div><div class="track-meta">Заказал: ${escapeHtml(item.nick)}</div></div><button class="danger" onclick="removeTrack(${item.id})">Удалить</button></div>`
+      ).join('');
+
+      widgetEl.innerHTML = list.slice(0, 5).map((item, idx) =>
+        `<div class="track"><div><div class="track-title">${idx + 1}. ${escapeHtml(item.title)}</div><div class="track-meta">${escapeHtml(item.nick)}</div></div></div>`
+      ).join('');
+    }
+
+    window.addEventListener('storage', render);
+    const params = new URLSearchParams(window.location.search);
+    setView(params.get('view') || 'viewer');
+    render();
+  </script>
+</body>
+</html>
